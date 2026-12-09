@@ -80,7 +80,7 @@ ul.el{padding-left:18px;margin:6px 0;color:#c9ced6}
 #touch{position:fixed;inset:auto 0 0 0;height:150px;display:none;pointer-events:none}
 #touch button{position:absolute;pointer-events:auto;opacity:.75;width:74px;height:74px;border-radius:50%;font-size:24px;padding:0}
 @media (pointer:coarse){#touch{display:block}#instr{bottom:160px}}
-@media(max-width:600px){#fuelbox{top:186px!important;font-size:11px!important;min-width:120px!important}#taxim{top:152px!important;font-size:12px!important}#mini{width:130px;height:130px}#exambox{top:150px;width:130px;font-size:12px}#log{width:200px;top:104px}#spd{font-size:40px;min-width:64px}#lim{width:50px;height:50px;font-size:21px;border-width:6px}#street{top:auto;bottom:240px;font-size:18px}#itxt{font-size:19px}}
+@media(max-width:600px){#radiobox{top:290px!important;font-size:11px!important}#fuelbox{top:186px!important;font-size:11px!important;min-width:120px!important}#taxim{top:152px!important;font-size:12px!important}#mini{width:130px;height:130px}#exambox{top:150px;width:130px;font-size:12px}#log{width:200px;top:104px}#spd{font-size:40px;min-width:64px}#lim{width:50px;height:50px;font-size:21px;border-width:6px}#street{top:auto;bottom:240px;font-size:18px}#itxt{font-size:19px}}
 </style>
 </head>
 <body>
@@ -95,6 +95,7 @@ ul.el{padding-left:18px;margin:6px 0;color:#c9ced6}
   <div id="street">Warszawa</div>
   <div id="taxim" class="panel" style="display:none;position:absolute;right:12px;top:214px;max-width:300px;padding:6px 12px;font:600 15px/1.35 monospace;color:#ffd23a;background:rgba(10,12,16,.82);border-radius:10px"></div>
   <div id="clk"></div>
+  <div id="radiobox" class="panel" style="position:absolute;left:12px;top:338px;display:none;padding:5px 10px;font:600 12px/1.4 system-ui,sans-serif;color:#e8edf2;background:rgba(10,12,16,.78);border-radius:10px;max-width:260px"></div>
   <div id="fuelbox" class="panel" style="position:absolute;left:12px;top:236px;padding:6px 10px;font:600 13px/1.45 system-ui,sans-serif;color:#e8edf2;background:rgba(10,12,16,.78);border-radius:10px;min-width:150px"></div>
   <button id="camBtn" class="h" style="position:absolute;left:12px;top:96px;pointer-events:auto;min-height:36px;padding:6px 12px;font-size:16px;background:var(--blue)">Widok z kabiny (C)</button>
   <canvas id="mini" width="380" height="380"></canvas>
@@ -228,6 +229,14 @@ const BRH=r=>/Siekierk/.test(r.bname)?15:/Łazienk/.test(r.bname)?12:/Poniatow/.
     for(const [[w,L],,ux,uy] of cands){const nz=v.z-L*0.06;if(nz>w.z+0.01){w.z=nz;q.push([w,ux,uy])}}}
   // wygładzenie: żaden odcinek nie może mieć spadku > 7% (boczne łącznice i ulice dochodzące do najazdów stają się rampami zamiast „ścian”)
   {const G=0.07;const st=[...VL].filter(v=>v.z>0.05);while(st.length){const v=st.pop();for(const [w,L] of adj.get(v)||[]){const nz=v.z-L*G;if(nz>w.z+0.01){w.z=nz;st.push(w)}}}}}
+// łącznice biegnące obok jezdni naziemnej (np. zjazdy z Mostu Łazienkowskiego na Wał Miedzeszyński) nie mogą wisieć nad nią: w miejscu, gdzie nachodzą na jezdnię, schodzą do poziomu terenu (spadek maks. 10%)
+{const brV=new Set();for(const s of segs)if(s.r.br){brV.add(s.a);brV.add(s.b)}const adj2=new Map();for(const s of segs)for(const [a,b] of [[s.a,s.b],[s.b,s.a]]){if(!adj2.has(a))adj2.set(a,[]);adj2.get(a).push([b,s.L])}
+  const cap=new Map(),q=[];const setC=(v,c)=>{if(brV.has(v))return;if(c<(cap.has(v)?cap.get(v):1e9)&&c<v.z-0.01){cap.set(v,c);q.push(v)}};
+  for(const s of segs){if(s.r.br||Math.max(s.a.z,s.b.z)<0.3)continue;for(let t=0;t<=s.L;t+=1.5){const x=s.ax+s.ux*t,y=s.ay+s.uy*t,z=s.a.z+(s.b.z-s.a.z)*t/s.L;if(z<0.3)continue;
+    for(const o of grid.get(gk(Math.floor(x/GS),Math.floor(y/GS)))||[]){if(o.r===s.r||o.r.br||Math.max(o.a.z,o.b.z)>0.3)continue;if(o.a===s.a||o.a===s.b||o.b===s.a||o.b===s.b)continue;if(Math.abs(o.ux*s.ux+o.uy*s.uy)<0.9)continue;
+      let u=(x-o.ax)*o.ux+(y-o.ay)*o.uy;if(u<0||u>o.L)continue;const d=Math.hypot(o.ax+o.ux*u-x,o.ay+o.uy*u-y);if((s.r.w+o.r.w)/2-d>1.0){setC(s.a,t*0.10);setC(s.b,(s.L-t)*0.10)}}}}
+  while(q.length){const v=q.shift();const c=cap.get(v);for(const [w,L] of adj2.get(v)||[]){if(brV.has(w))continue;setC(w,c+L*0.10)}}
+  for(const [v,c] of cap)v.z=Math.min(v.z,c);window.RAMPCAP=cap.size}
 // tunel Trasy W-Z pod Krakowskim Przedmieściem i Pl. Zamkowym: Al. Solidarności schodzi pod ziemię (Miodowa i Senatorska przechodzą nad nią)
 const TUNX0=40,TUNX1=268,TUND=-5.6;{const prof=x=>x<=TUNX0||x>=TUNX1?0:x<100?TUND*(x-TUNX0)/60:x>212?TUND*(TUNX1-x)/(TUNX1-212):TUND;
   for(const s of segs)if(/Solidarno/.test(s.r.name)&&Math.min(s.ay,s.by)>1640&&Math.max(s.ay,s.by)<1800)for(const v of [s.a,s.b])if(v.x>TUNX0&&v.x<TUNX1){v.z=Math.min(v.z,prof(v.x));v.tun=1}}
@@ -280,7 +289,7 @@ for(const rings of WATER){const rg=rings.map((p,r)=>{let a=0;for(let k=0;k<p.len
 window.STN=[[52.244423,20.96723,"Orlen",0],[52.233982,20.984953,"Orlen",0],[52.24283,21.098235,"BP",1],[52.244236,21.096175,"Orlen",0],[52.17659,21.045149,"Orlen",0],[52.237338,21.119019,"Circle K",1],[52.216499,20.998576,"Orlen",0],[52.236572,21.087487,"Orlen",0],[52.231663,21.095552,"AutoGAZ",2],[52.242385,21.099764,"AUTO GAZ",2],[52.224096,21.05946,"Orlen",1],[52.184865,20.954295,"BP",1],[52.191299,20.94015,"Artus",0],[52.177189,21.007098,"Javix",1],[52.263322,21.053232,"Moya",1],[52.190244,21.056695,"COAR",0],[52.227238,20.989453,"Orlen",0],[52.198574,21.023368,"Circle K",1],[52.192492,20.949343,"Orlen",1],[52.25284,20.982478,"Circle K",1],[52.238315,20.955367,"Orlen",0],[52.238427,20.954896,"Mark Gaz",2],[52.220643,21.090334,"Wasbruk",0],[52.233917,21.100839,"BP",1],[52.250471,21.06605,"Orlen",0],[52.268483,21.118993,"Moya",1],[52.221192,21.091372,"Circle K",1],[52.211446,20.950028,"Shell",0],[52.234542,21.036226,"Orlen",0],[52.180766,21.071037,"Orlen",0],[52.19384,20.960574,"Circle K",1],[52.214264,21.020189,"Orlen",0],[52.249205,21.041138,"Orlen",0],[52.250727,20.982092,"Shell",0],[52.200946,20.968688,"BP",1],[52.221774,20.957455,"Moya",1],[52.221767,20.95807,"Amic",1],[52.224044,20.956917,"Orlen",1],[52.186399,20.970495,"Orlen",1],[52.18807,21.050571,"Orlen",0],[52.187451,21.002714,"Orlen",0],[52.269293,21.019472,"Shell",0],[52.176727,20.943049,"BP",1],[52.215443,21.006341,"Orlen",0],[52.266438,21.057184,"Amic",0],[52.265605,21.058887,"Circle K",0],[52.191366,20.950341,"MOL",1],[52.268917,21.039661,"BP",1],[52.218588,20.975473,"BP",1],[52.194575,21.023896,"Orlen",0],[52.188228,21.006707,"Circle K",1],[52.262459,21.038128,"Orlen",0],[52.25915,20.959671,"Orlen",0],[52.232885,21.095569,"BP",1],[52.212952,21.046305,"Orlen",0],[52.238475,20.982693,"Orlen",0],[52.23459,21.094997,"Orlen",1],[52.213294,21.016706,"LPG 24h",2],[52.18072,20.998092,"Orlen",1],[52.256686,21.007282,"Orlen",0],[52.251482,20.979988,"Orlen",0],[52.206339,21.000108,"Orlen",0],[52.201467,21.034499,"Orlen",0],[52.220201,21.090947,"BP",1],[52.187858,21.046837,"Shell",0],[52.18837,21.061279,"Shell",0],[52.214809,20.955562,"BP",1],[52.177625,21.006413,"Shell",0],[52.257898,21.043168,"BP",0],[52.264967,21.067072,"LPG Auto Gaz",2],[52.221985,21.105701,"Circle K",1],[52.221994,20.988267,"Orlen",0],[52.19252,20.944783,"Shell",0],[52.225464,20.958387,"Orlen",0],[52.259723,21.114942,"Moya",0],[52.254638,21.042427,"CPN",0],[52.260087,21.049153,"AS. GAZ",2]];const STATIONS=[];
 // stacje paliw: miejsca wyznaczone przed drzewami/latarniami, żeby nic nie stało na podjeździe; budynki OSM na placu stacji usuwamy
 const STSPOT=(()=>{const kx=Math.cos(52.231*Math.PI/180)*111320,ky=110574,out=[];
-  for(const [la,lo,br,lpg] of window.STN||[]){const x=(lo-21.01)*kx,y=(la-52.231)*ky;const n=nearest(x,y);if(!n||n.s.el||n.s.r.cls===0)continue;const s=n.s;if(Math.hypot(n.px-x,n.py-y)>70)continue;
+  for(const [la,lo,br,lpg] of window.STN||[]){const x=(lo-21.01)*kx,y=(la-52.231)*ky;let n=nearest(x,y);if(!n||n.s.el||n.s.r.cls===0||Math.hypot(n.px-x,n.py-y)>70){/* stacja dalej od sieci dróg – szukamy najbliższej jezdni do 130 m */let bd=130,bn=null;for(const s2 of segs){if(s2.el||s2.r.cls===0||s2.r.cls>4)continue;if(Math.abs(s2.ax-x)>400||Math.abs(s2.ay-y)>400)continue;let t=(x-s2.ax)*s2.ux+(y-s2.ay)*s2.uy;t=Math.max(0,Math.min(s2.L,t));const px=s2.ax+s2.ux*t,py=s2.ay+s2.uy*t,d=Math.hypot(px-x,py-y);if(d<bd){bd=d;bn={s:s2,px,py,t}}}n=bn}if(!n)continue;const s=n.s;
     const sd=((x-n.px)*s.uy-(y-n.py)*s.ux)>=0?1:-1;const off=s.r.w/2+8.5;const cx=n.px+s.uy*off*sd,cy=n.py-s.ux*off*sd;if(out.some(q=>Math.hypot(q.x-cx,q.y-cy)<40))continue;
     // oś x wzdłuż drogi, oś z od drogi (+ = w stronę stacji)
     out.push({x:cx,y:cy,px:n.px,py:n.py,ux:s.ux,uy:s.uy,nx:s.uy*sd,ny:-s.ux*sd,off,rw:s.r.w,br,lpg})}return out})();
@@ -294,6 +303,11 @@ blds.push({p:[[300,1832],[410,1836],[372,1932],[318,1930],[300,1918]],hs:[[[319,
   const G=new Map();blds.forEach((b,i)=>{if(b.water||b.pk||b.stad||b.h>=40)return;for(let cx=Math.floor(b.x0/40);cx<=Math.floor(b.x1/40);cx++)for(let cy=Math.floor(b.y0/40);cy<=Math.floor(b.y1/40);cy++){const k=cx+','+cy;if(!G.has(k))G.set(k,[]);G.get(k).push(b)}});
   const cnt=new Map();for(const s of segs){if(s.r.cls>4||(s.el&&Math.max(s.za,s.zb)>3))continue;for(let t=1;t<s.L;t+=2){const x=s.ax+s.ux*t,y=s.ay+s.uy*t;for(const b of G.get(Math.floor(x/40)+','+Math.floor(y/40))||[])if(pipB(b,x,y))cnt.set(b,(cnt.get(b)||0)+1)}}
   for(let i=blds.length-1;i>=0;i--)if((cnt.get(blds[i])||0)>=3)blds.splice(i,1);window.BLD_ON_ROAD=[...cnt.values()].filter(n=>n>=3).length}
+// budynki pod estakadami (np. konstrukcja wiaduktu Mostu Poniatowskiego zmapowana jako budynek): obniżamy pod pomost i nie blokują jazdy po wiadukcie
+{const pipU=(p,x,y)=>{let ins=false;for(let i=0,j=p.length-1;i<p.length;j=i++){if((p[i][1]>y)!==(p[j][1]>y)&&x<(p[j][0]-p[i][0])*(y-p[i][1])/(p[j][1]-p[i][1])+p[i][0])ins=!ins}return ins};let nu=0;
+  for(const b of blds){if(b.pk||b.water||b.castle)continue;let zmin=1e9;for(const s of segs){if(!s.el||Math.max(s.za,s.zb)<2)continue;if(Math.max(s.ax,s.bx)<b.x0-8||Math.min(s.ax,s.bx)>b.x1+8||Math.max(s.ay,s.by)<b.y0-8||Math.min(s.ay,s.by)>b.y1+8)continue;
+    for(let t=0;t<=s.L;t+=1.5)for(const o of [0,s.r.w/2-0.3,-(s.r.w/2-0.3)]){if(pipU(b.p,s.ax+s.ux*t-s.uy*o,s.ay+s.uy*t+s.ux*o))zmin=Math.min(zmin,s.za+(s.zb-s.za)*t/s.L)}}
+    if(zmin<1e9){b.under=zmin;b.h=Math.max(1.5,Math.min(b.h,zmin-0.9));nu++}}window.BLD_UNDER=nu}
 const bgrid=new Map();for(const b of blds){for(let cx=Math.floor(b.x0/GS);cx<=Math.floor(b.x1/GS);cx++)for(let cy=Math.floor(b.y0/GS);cy<=Math.floor(b.y1/GS);cy++){const k=gk(cx,cy);if(!bgrid.has(k))bgrid.set(k,[]);bgrid.get(k).push(b)}}
 function inBld(x,y){const c=bgrid.get(gk(Math.floor(x/GS),Math.floor(y/GS)));if(!c)return false;for(const b of c){if(x<b.x0||x>b.x1||y<b.y0||y>b.y1)continue;let ins=false;const p=b.p;for(let i=0,j=p.length-1;i<p.length;j=i++){if((p[i][1]>y)!==(p[j][1]>y)&&x<(p[j][0]-p[i][0])*(y-p[i][1])/(p[j][1]-p[i][1])+p[i][0])ins=!ins}if(ins&&!(b.hs&&b.hs.some(h=>pip(h,x,y))))return true}return false}
 
@@ -485,7 +499,7 @@ const roofTex=new THREE.TextureLoader().load('roof.webp');roofTex.wrapS=roofTex.
         for(let c=0;c<ncol;c++)for(const [a,dx,dy,nx,ny,bw,k,f] of cand[Math.floor(c*stp)]){const m=(k+0.5)*bw,x=a[0]+dx*m+nx*0.55,y=a[1]+dy*m+ny*0.55,z=f*fh-0.05;box(x,y,z,bw*0.8,1.1,0.12,dx,dy,kBal);{const w2=bw*0.4,fx=x+nx*0.55,fy=y+ny*0.55;quad([fx-dx*w2,fy-dy*w2,z+0.12],[fx+dx*w2,fy+dy*w2,z+0.12],[fx+dx*w2,fy+dy*w2,z+1.05],[fx-dx*w2,fy-dy*w2,z+1.05],kRail)}}}done('bal')}
     const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(P,3));g.setAttribute('color',new THREE.Float32BufferAttribute(C,3));g.computeVertexNormals();
     scene.add(new THREE.Mesh(g,new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide})));window.BDET=[nb,P.length/9|0,JSON.stringify(ST)]}}
-const OB=new Map();function addOb(x,y,r){const k=gk(Math.floor(x/GS),Math.floor(y/GS));if(!OB.has(k))OB.set(k,[]);OB.get(k).push({x,y,r})}
+const OB=new Map();function addOb(x,y,r,z=0){const k=gk(Math.floor(x/GS),Math.floor(y/GS));if(!OB.has(k))OB.set(k,[]);OB.get(k).push({x,y,r,z})}
 function obsNear(x,y){const cx=Math.floor(x/GS),cy=Math.floor(y/GS),o=[];for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++){const c=OB.get(gk(cx+i,cy+j));if(c)for(const q of c)if(Math.abs(q.x-x)<4&&Math.abs(q.y-y)<4)o.push(q)}return o}
 const TRS=[];for(const t of M2.TR){let x=t[0],y=t[1];for(let k=2;k<t.length;k+=2){const nx=x+t[k],ny=y+t[k+1];TRS.push([x,y,nx,ny]);x=nx;y=ny}}
 const TG=new Map();for(const q of TRS){for(let cx=Math.floor((Math.min(q[0],q[2])-4)/GS);cx<=Math.floor((Math.max(q[0],q[2])+4)/GS);cx++)for(let cy=Math.floor((Math.min(q[1],q[3])-4)/GS);cy<=Math.floor((Math.max(q[1],q[3])+4)/GS);cy++){const k=gk(cx,cy);if(!TG.has(k))TG.set(k,[]);TG.get(k).push(q)}}
@@ -1646,7 +1660,7 @@ let curRoad=null,curLim=50;
 const CPTS=[[2.0,0.84],[2.0,-0.84],[1.0,0.9],[1.0,-0.9],[0,0.9],[0,-0.9],[-1.0,0.9],[-1.0,-0.9],[-1.95,0.84],[-1.95,-0.84],[2.06,0],[-2.0,0]];
 let shake=0;
 function bldPush(px,py){const c=bgrid.get(gk(Math.floor(px/GS),Math.floor(py/GS)));if(!c)return null;
-  for(const b of c){if(b.water)continue;if(px<b.x0||px>b.x1||py<b.y0||py>b.y1||!pip(b.p,px,py)||(b.hs&&b.hs.some(h=>pip(h,px,py))))continue;let best=1e9,nx=0,ny=0;
+  for(const b of c){if(b.water)continue;if(b.under&&(car.z||0)>b.h-0.3)continue;if(px<b.x0||px>b.x1||py<b.y0||py>b.y1||!pip(b.p,px,py)||(b.hs&&b.hs.some(h=>pip(h,px,py))))continue;let best=1e9,nx=0,ny=0;
     for(const p of b.hs?[b.p,...b.hs]:[b.p])for(let i=0;i<p.length;i++){const a=p[i],q=p[(i+1)%p.length],ex=q[0]-a[0],ey=q[1]-a[1],L=Math.hypot(ex,ey)||1;let t=((px-a[0])*ex+(py-a[1])*ey)/L/L;t=Math.max(0,Math.min(1,t));const d=Math.hypot(px-a[0]-ex*t,py-a[1]-ey*t);if(d<best){best=d;nx=ey/L;ny=-ex/L}}
     return {nx,ny,d:best+0.02}}return null}
 // odpowiedź na zderzenie: normalna od przeszkody, głębokość, ramię siły względem środka auta, prędkość przeszkody
@@ -1662,7 +1676,7 @@ function hitResp(nx,ny,d,lx,ly,ovx=0,ovy=0,crash=true,soft=1){car.x+=nx*d;car.y+
   if(imp>1.3){shake=Math.min(1,imp/7);beep(80+imp*6,0.18,0.12);if(crash)report('crash')}return imp}
 function collide(){const hx=Math.sin(car.h),hy=Math.cos(car.h),rx=hy,ry=-hx,deep=(car.z||0)<-1.5;
   if(!deep)for(const [f,s] of CPTS){const lx=hx*f+rx*s,ly=hy*f+ry*s,r=bldPush(car.x+lx,car.y+ly);if(r)hitResp(r.nx,r.ny,r.d,lx,ly)}
-  if(!deep)for(const f of [1.15,-1.15]){const cx=car.x+hx*f,cy=car.y+hy*f;for(const o of obsNear(cx,cy)){const dx=cx-o.x,dy=cy-o.y,d=Math.hypot(dx,dy),R=0.93+o.r;if(d<R&&d>1e-4)hitResp(dx/d,dy/d,R-d,hx*f-dx/d*0.93,hy*f-dy/d*0.93)}}
+  if(!deep)for(const f of [1.15,-1.15]){const cx=car.x+hx*f,cy=car.y+hy*f;for(const o of obsNear(cx,cy)){if(Math.abs((car.z||0)-(o.z||0))>2.5)continue;const dx=cx-o.x,dy=cy-o.y,d=Math.hypot(dx,dy),R=0.93+o.r;if(d<R&&d>1e-4)hitResp(dx/d,dy/d,R-d,hx*f-dx/d*0.93,hy*f-dy/d*0.93)}}
   for(const n of npcs){if(Math.abs(n.x-car.x)>9||Math.abs(n.y-car.y)>9||Math.abs(n.mesh.position.y-(car.z||0))>2.2)continue;const nhx=Math.sin(n.h),nhy=Math.cos(n.h);
     for(const f of [1.15,-1.15])for(const g of (n.cf||[1.15,-1.15])){const ax=car.x+hx*f,ay=car.y+hy*f,bx=n.x+nhx*g,by=n.y+nhy*g,dx=ax-bx,dy=ay-by,d=Math.hypot(dx,dy),rr=n.ty==='truck'?2.05:1.86;
       if(d<rr&&d>1e-4){const imp=hitResp(dx/d,dy/d,(rr-d)*0.8,hx*f,hy*f,nhx*n.v,nhy*n.v,Math.abs(car.v)>0.8);if(imp>0.3){n.v*=0.2;n.bumpT=3}}}}
@@ -1909,7 +1923,7 @@ function drawMini(){const W=380,Z=1.875;mc.save();mc.clearRect(0,0,W,W);mc.begin
 const SPL=[];function splash(k){for(let i=0;i<3+k*4;i++){const m=new THREE.Mesh(new THREE.RingGeometry(0.6,1,24),new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:0.7,depthWrite:false,side:THREE.DoubleSide}));
     m.rotation.x=-Math.PI/2;m.position.set(car.x+(Math.random()-0.5)*3,0.06,-(car.y+(Math.random()-0.5)*3));m.userData={t:-i*0.18,k:1+k*2};scene.add(m);SPL.push(m)}}
 function splashStep(dt){for(let i=SPL.length-1;i>=0;i--){const m=SPL[i];m.userData.t+=dt;const t=m.userData.t;if(t<0){m.visible=false;continue}m.visible=true;m.scale.setScalar(1+t*3*m.userData.k);m.material.opacity=Math.max(0,0.7-t*0.35);if(t>2){scene.remove(m);m.geometry.dispose();m.material.dispose();SPL.splice(i,1)}}}
-function carZStep(dt){splashStep(dt);const cz=car.z||0;NZ=cz;let e=elevNear(car.x,car.y,3.7,car.cs);const gS=onGround(car.x,car.y);if(e&&e.z>cz+1.2&&!(e.d<=0&&!gS&&!wetAt(car.x,car.y)))e=null;// wiadukt nad jezdnią – nie wskakujemy; ale auto postawione na estakadzie (wczytanie gry) zostaje na niejif(e&&e.d>0.2&&cz<e.z-0.15&&gS)e=null;
+function carZStep(dt){splashStep(dt);const cz=car.z||0;NZ=cz;let e=elevNear(car.x,car.y,3.7,car.cs);const gS=onGround(car.x,car.y);if(e&&e.z>cz+1.2&&!(e.d<=0&&!gS&&!wetAt(car.x,car.y)&&!car.cs))e=null;// wiadukt nad jezdnią – nie wskakujemy; ale auto postawione na estakadzie (wczytanie gry) zostaje na niejif(e&&e.d>0.2&&cz<e.z-0.15&&gS)e=null;
   // ciągłość: z jezdni naziemnej wjeżdżamy na rampę tylko przez połączenie w sieci dróg (nakładające się jezdnie OSM)
   if(e&&gS&&car.cs&&!(car.cs.el&&Math.max(car.cs.za,car.cs.zb)>0.6)&&!segConn(car.cs,e.s)&&cz<e.z-0.1)e=null;
   if(e&&gS&&onGround.dc<=e.dc&&(cz<0.6||!car.cs||!(car.cs.el&&Math.max(car.cs.za,car.cs.zb)>0.6)))e=null;// rozwidlenie: decyduje, bliżej której osi jezdni jest auto
@@ -1931,6 +1945,46 @@ function carZStep(dt){splashStep(dt);const cz=car.z||0;NZ=cz;let e=elevNear(car.
   else if(car.wet){car.wet=false;car.z=Math.max(car.z,0)}
   if(!wet&&(e||cz<0.3)){car.safeT=(car.safeT||0)+dt;if(car.safeT>2){car.safeT=0;car.safe={x:car.x,y:car.y,h:car.h,z:car.z}}}}
 buildLamps();
+// ---------- RADIO W AUCIE: 3 dowcipy z czasów PRL, potem polska piosenka ludowa (melodie z domeny publicznej, grane syntezatorem) ----------
+const RADIO={on:false,i:0,jk:0,sg:0,timer:null,nodes:[],now:''};
+const PRLJ=[
+ ['Przychodzi klient do mięsnego: „Jest mięso?” – „Nie, tu nie ma ryb. Mięsa nie ma w sklepie naprzeciwko.”','A man walks into a butcher’s: “Any meat?” – “No, here we have no fish. No meat is across the street.”'],
+ ['Dlaczego milicjanci chodzą trójkami? Jeden umie czytać, drugi pisać, a trzeci pilnuje tych dwóch inteligentów.','Why do militiamen walk in threes? One can read, one can write, and the third keeps an eye on those two intellectuals.'],
+ ['Pan Kowalski wpłaca pieniądze na malucha. „Odbiór za dziesięć lat” – mówi urzędniczka. „Rano czy po południu?” – „A co to za różnica?” – „Bo rano ma przyjść hydraulik.”','Mr Kowalski pays for a Fiat. “Collection in ten years.” – “Morning or afternoon?” – “What difference does it make?” – “The plumber is coming in the morning.”'],
+ ['Co by było, gdyby na Saharze wprowadzić socjalizm? Przez pierwsze dziesięć lat nic, a potem zabrakłoby piasku.','What if socialism came to the Sahara? Nothing for ten years – then there would be a sand shortage.'],
+ ['Stoi kolejka pod sklepem. Wychodzi kierownik: „Szynki nie będzie”. Po godzinie: „Kiełbasy też nie”. Wieczorem: „Rozchodzić się, nic nie będzie”. Jeden mówi: „Ale mają tam organizację!”','A queue outside a shop. The manager: “No ham today.” An hour later: “No sausage either.” Evening: “Go home, there’ll be nothing.” Someone says: “Now that’s what I call organisation!”'],
+ ['Jaka jest różnica między optymistą a pesymistą w PRL? Pesymista mówi: gorzej już być nie może. Optymista: może, może!','The difference between a pessimist and an optimist in communist Poland? The pessimist: it can’t get worse. The optimist: oh yes it can!'],
+ ['Klient w restauracji: „Poproszę kotleta”. Kelner: „Kotletów nie ma”. „To może schabowego?” – „Panie, gdyby był schabowy, to byłyby i kotlety!”','In a restaurant: “A cutlet, please.” – “No cutlets.” – “A pork chop then?” – “Sir, if we had pork chops, we’d have cutlets!”'],
+ ['Przychodzi baba do sklepu: „Jest papier toaletowy?” – „Nie ma”. – „A kiedy będzie?” – „Przy następnej pięciolatce”.','A woman asks in a shop: “Any toilet paper?” – “None.” – “When will there be?” – “In the next five-year plan.”'],
+ ['Na lekcji pani pyta: „Jasiu, kto jest twoim ojcem?” – „Związek Radziecki”. – „A matką?” – „Polska Rzeczpospolita Ludowa”. – „A kim chciałbyś zostać?” – „Sierotą”.','Teacher: “Johnny, who is your father?” – “The Soviet Union.” – “And your mother?” – “The People’s Republic.” – “What do you want to be?” – “An orphan.”']
+];
+// melodie (MIDI, długość w ćwierćnutach) – polskie piosenki ludowe/tradycyjne
+const SONGS=[
+ {n:'Sto lat',bpm:132,m:[[67,1],[64,1],[67,1],[64,1],[67,1],[69,1],[67,1],[65,1],[64,1],[65,3],[65,1],[62,1],[65,1],[62,1],[65,1],[67,1],[65,1],[64,1],[62,1],[64,3],[67,1],[67,1],[67,1],[69,1],[67,1],[65,1],[64,2],[65,1],[64,1],[62,1],[60,3],[0,1]]},
+ {n:'Wlazł kotek na płotek',bpm:120,m:[[67,1],[64,1],[64,2],[65,1],[62,1],[62,2],[60,1],[64,1],[67,2],[0,2],[67,1],[64,1],[64,2],[65,1],[62,1],[62,2],[60,1],[64,1],[60,2],[0,2]]},
+ {n:'Panie Janie',bpm:126,m:[[60,1],[62,1],[64,1],[60,1],[60,1],[62,1],[64,1],[60,1],[64,1],[65,1],[67,2],[64,1],[65,1],[67,2],[67,.5],[69,.5],[67,.5],[65,.5],[64,1],[60,1],[67,.5],[69,.5],[67,.5],[65,.5],[64,1],[60,1],[60,1],[55,1],[60,2],[60,1],[55,1],[60,2]]}
+];
+function radioStop(){clearTimeout(RADIO.timer);for(const n of RADIO.nodes){try{n.stop()}catch(e){}}RADIO.nodes=[];try{if(RADIO.utt)speechSynthesis.cancel()}catch(e){}RADIO.utt=null}
+function radioHud(){const e=$('radiobox');if(!e)return;e.style.display='block';e.innerHTML='📻 <b>Radio Syrenka FM</b> '+(RADIO.on?'<span style="color:#9fe0a8">● '+RADIO.now+'</span>':'<span style="opacity:.6">'+(LANG==='en'?'off':'wyłączone')+'</span>')+' <small style="opacity:.7">(R)</small>'}
+function radioSpeak(txt,next){if(!RADIO.on)return;RADIO.now=LANG==='en'?'Jokes from the PRL era':'Dowcipy z czasów PRL';radioHud();try{const u=new SpeechSynthesisUtterance(txt);u.lang=LANG==='en'?'en-GB':'pl-PL';u.rate=1.0;u.pitch=1.05;RADIO.utt=u;let done=false;const go=()=>{if(done)return;done=true;RADIO.timer=setTimeout(()=>{if(RADIO.on)next()},900)};u.onend=go;u.onerror=go;speechSynthesis.speak(u);RADIO.timer=setTimeout(go,Math.max(6000,txt.length*95))}catch(e){RADIO.timer=setTimeout(next,4000)}}
+function radioSong(next){if(!RADIO.on)return;audio();if(!AC){RADIO.timer=setTimeout(next,3000);return}const S=SONGS[RADIO.sg++%SONGS.length];RADIO.now=(LANG==='en'?'Song: ':'Piosenka: ')+S.n;radioHud();
+  const out=AC.createGain();out.gain.value=0.11;out.connect(AC.destination);const q=60/S.bpm;let t=AC.currentTime+0.15;const T0=t;
+  const tone=(f,st,d,type,g)=>{const o=AC.createOscillator(),gg=AC.createGain();o.type=type;o.frequency.value=f;gg.gain.setValueAtTime(0.0001,st);gg.gain.exponentialRampToValueAtTime(g,st+0.02);gg.gain.exponentialRampToValueAtTime(0.0001,st+d);o.connect(gg);gg.connect(out);o.start(st);o.stop(st+d+0.05);RADIO.nodes.push(o)};
+  const hz=m=>440*Math.pow(2,(m-69)/12);const chordOf=m=>{const p=((m%12)+12)%12;return p===2||p===5||p===11||p===7&&false?55:p===9?53:48};
+  for(let rep=0;rep<3;rep++){const tr2=rep===2?2:0;for(const [m,d] of S.m){const dur=d*q;if(m){tone(hz(m+tr2+12),t,dur*0.92,'square',0.35);tone(hz(m+tr2),t,dur*0.95,'triangle',0.25)}
+      // bas i perkusja na każdą ćwierćnutę
+      for(let b=0;b<d;b+=1){const bt=t+b*q;const root=chordOf(m||60)+tr2;tone(hz(root-12+(b%2?7:0)),bt,q*0.8,'sawtooth',0.18);const k=AC.createOscillator(),kg=AC.createGain();k.frequency.setValueAtTime(120,bt);k.frequency.exponentialRampToValueAtTime(40,bt+0.12);kg.gain.setValueAtTime(0.6,bt);kg.gain.exponentialRampToValueAtTime(0.001,bt+0.15);k.connect(kg);kg.connect(out);k.start(bt);k.stop(bt+0.2);RADIO.nodes.push(k);
+        tone(9000,bt+q/2,0.04,'square',0.05)}
+      t+=dur}}
+  RADIO.timer=setTimeout(()=>{if(RADIO.on)next()},(t-T0)*1000+1200)}
+function radioCycle(){if(!RADIO.on)return;const J=PRLJ,L=LANG==='en'?1:0;const a=J[RADIO.jk++%J.length][L],b=J[RADIO.jk++%J.length][L],c=J[RADIO.jk++%J.length][L];
+  const intro=LANG==='en'?'Radio Syrenka FM. Time for three jokes from the good old days.':'Radio Syrenka FM. A teraz trzy dowcipy z czasów PRL-u.';const S=SONGS[RADIO.sg%SONGS.length];
+  const outro=LANG==='en'?'And now a Polish song: '+S.n+'.':'A teraz polska piosenka: '+S.n+'.';
+  radioSpeak(intro,()=>radioSpeak(a,()=>radioSpeak(b,()=>radioSpeak(c,()=>radioSpeak(outro,()=>radioSong(radioCycle)))))) }
+function radioToggle(on){RADIO.on=on===undefined?!RADIO.on:on;try{localStorage.setItem('prawko-radio',RADIO.on?'1':'0')}catch(e){}radioStop();if(RADIO.on){audio();radioCycle()}radioHud()}
+addEventListener('keydown',e=>{if(!running||paused)return;if(e.key==='r'||e.key==='R'){if(e.repeat)return;radioToggle()}});
+setTimeout(()=>{radioHud();const b=$('radiobox');if(b){b.style.pointerEvents='auto';b.style.cursor='pointer';b.onclick=()=>radioToggle()}},500);
+
 // ---------- ZABYTKI I MIEJSCA: pomniki, Zamek Królewski, bulwary wiślane, kładka Karowa–Okrzei ----------
 const LANDMARKS=[];
 {const kx=Math.cos(52.231*Math.PI/180)*111320,ky=110574,LL=(la,lo)=>[(lo-21.01)*kx,(la-52.231)*ky];
