@@ -192,7 +192,9 @@ const roads=M.R.map((r,i)=>{const pts=[];let x=r[6],y=r[7];pts.push([x,y]);for(l
 const V=new Map(),VL=[];const vk=(x,y)=>x+','+y;
 function vert(x,y){const k=vk(x,y);let v=V.get(k);if(!v){v={id:VL.length,x,y,out:[],nb:new Set(),light:null,cross:null,stop:false};V.set(k,v);VL.push(v)}return v}
 const segs=[];
-for(const r of roads){for(let k=0;k<r.pts.length-1;k++){const [ax,ay]=r.pts[k],[bx,by]=r.pts[k+1];const L=Math.hypot(bx-ax,by-ay);if(L<0.01)continue;
+// kładka Karowa–Okrzei z OSM (ciąg pieszo-rowerowy oznaczony jak droga) – zastąpiona własnym modelem kładki, auta nie mogą nią jechać
+const KLSKIP=r=>!r.name&&r.cls>=4&&((window.ROADBR||{fl:[]}).fl[r.i])&&r.pts.every(p=>p[0]>880&&p[0]<1320&&p[1]>1530&&p[1]<1940);
+for(const r of roads){if(KLSKIP(r))continue;for(let k=0;k<r.pts.length-1;k++){const [ax,ay]=r.pts[k],[bx,by]=r.pts[k+1];const L=Math.hypot(bx-ax,by-ay);if(L<0.01)continue;
   const a=vert(ax,ay),b=vert(bx,by);a.nb.add(b.id);b.nb.add(a.id);
   if(r.ow>=0)a.out.push({to:b,r,len:L});if(r.ow<=0)b.out.push({to:a,r,len:L});
   segs.push({ax,ay,bx,by,r,L,ux:(bx-ax)/L,uy:(by-ay)/L,a,b})}}
@@ -216,27 +218,39 @@ const BRH=r=>/Siekierk/.test(r.bname)?15:/Łazienk/.test(r.bname)?12:/Poniatow/.
   const bs=segs.filter(s=>s.r.br),comp=new Map();let cid=0;const adjB=new Map();for(const s of bs)for(const v of [s.a,s.b]){if(!adjB.has(v))adjB.set(v,[]);adjB.get(v).push(s)}
   for(const s0 of bs){if(comp.has(s0))continue;const st=[s0];comp.set(s0,cid);const list=[];while(st.length){const s=st.pop();list.push(s);for(const v of [s.a,s.b])for(const t of adjB.get(v))if(!comp.has(t)){comp.set(t,cid);st.push(t)}}
     let H=0.5;const overWater=list.some(s=>wet((s.ax+s.bx)/2,(s.ay+s.by)/2)||wet(s.ax*0.75+s.bx*0.25,s.ay*0.75+s.by*0.25));
-    if(overWater)H=list.some(s=>/Most |Wisł/.test(s.r.bname))?Math.max(...list.map(s=>BRH(s.r))):4.5;else{outer:for(const s of list){const c=grid.get(gk(Math.floor((s.ax+s.bx)/2/GS),Math.floor((s.ay+s.by)/2/GS)))||[];for(const t of c){if(t.r.br||t.a===s.a||t.a===s.b||t.b===s.a||t.b===s.b)continue;if(X([s.ax,s.ay],[s.bx,s.by],[t.ax,t.ay],[t.bx,t.by])){H=6.5;break outer}}}
+    if(overWater)H=list.some(s=>/Most |Wisł/.test(s.r.bname))?Math.max(...list.map(s=>BRH(s.r))):list.every(s=>/^(Wał Miedzeszyński|Wybrzeże |Solec|Czerniakowska|Wisłostrada)/.test(s.r.name))?1.2:4.5;else{var CR=new Set();for(const s of list){const cs=new Set();for(const [px,py] of [[s.ax,s.ay],[(s.ax+s.bx)/2,(s.ay+s.by)/2],[s.bx,s.by]])for(const t of grid.get(gk(Math.floor(px/GS),Math.floor(py/GS)))||[])cs.add(t);for(const t of cs){if(t.r.br||t.a===s.a||t.a===s.b||t.b===s.a||t.b===s.b)continue;if(X([s.ax,s.ay],[s.bx,s.by],[t.ax,t.ay],[t.bx,t.by])){H=5.6;CR.add(s);break}}}
       if(H<1)H=0}
-    for(const s of list){s.a.z=Math.max(s.a.z,H);s.b.z=Math.max(s.b.z,H);s.H=H}cid++}
+    const crossesOther=s=>{const cs=new Set();for(const [px,py] of [[s.ax,s.ay],[(s.ax+s.bx)/2,(s.ay+s.by)/2],[s.bx,s.by]])for(const t of grid.get(gk(Math.floor(px/GS),Math.floor(py/GS)))||[])cs.add(t);for(const t of cs){if(t.r.br||t.a===s.a||t.a===s.b||t.b===s.a||t.b===s.b)continue;if(X([s.ax,s.ay],[s.bx,s.by],[t.ax,t.ay],[t.bx,t.by]))return true}return false};/* wiadukty lądowe: stała wysokość tylko na odcinkach nad inną drogą; mosty nad wodą: tylko nad nurtem i do 45 m od brzegu – dalej estakada schodzi rampą */const nearW=s=>{const mx=(s.ax+s.bx)/2,my=(s.ay+s.by)/2;if(wet(mx,my))return true;for(let k=0;k<12;k++){const an=k/12*Math.PI*2;if(wet(mx+Math.cos(an)*45,my+Math.sin(an)*45))return true}return false};const RXR=/^(Wał Miedzeszyński|Wybrzeże (Szczecińskie|Kościuszkowskie|Gdańskie|Helskie|Gdyńskie)|Solec|Zajęcza|Generała Mariusza Zaruskiego|Zamoście|Czerniakowska|Wisłostrada|Ludna)$/;const lv=new Set(list.flatMap(s=>[s.a,s.b]));const toRiver=!overWater&&segs.some(t=>!t.r.br&&RXR.test(t.r.name)&&(lv.has(t.a)||lv.has(t.b)||[...lv].some(v=>Math.hypot(v.x-t.ax,v.y-t.ay)<25)));for(const s of list){if(!overWater&&toRiver&&CR&&!CR.has(s))continue;if(overWater&&H>2&&!nearW(s)&&!crossesOther(s))continue;s.a.z=Math.max(s.a.z,H);s.b.z=Math.max(s.b.z,H);s.H=H}CR=null;cid++}
   // rampy: wysokość opada o 6% wzdłuż sieci dróg (najazdy, nasypy, łącznice)
   const adj=new Map();for(const s of segs)for(const [a,b] of [[s.a,s.b],[s.b,s.a]]){if(!adj.has(a))adj.set(a,[]);adj.get(a).push([b,s.L,s])}
   const q=[];for(const s of bs)if(s.H>0)for(const [v,o] of [[s.b,s.a],[s.a,s.b]]){const l=Math.hypot(v.x-o.x,v.y-o.y)||1;q.push([v,(v.x-o.x)/l,(v.y-o.y)/l])}
   q.sort((a,b)=>b[0].z-a[0].z);
-  for(let qi=0;qi<q.length;qi++){const [v,dx,dy]=q[qi];const nb=(adj.get(v)||[]).filter(e=>!e[2].r.br);const deg=(adj.get(v)||[]).length;
+  for(let qi=0;qi<q.length;qi++){const [v,dx,dy]=q[qi];const nb=(adj.get(v)||[]).filter(e=>!(e[2].H>0));const deg=(adj.get(v)||[]).length;
     let cands=nb.map(e=>{const l=Math.hypot(e[0].x-v.x,e[0].y-v.y)||1;return [e,((e[0].x-v.x)*dx+(e[0].y-v.y)*dy)/l,(e[0].x-v.x)/l,(e[0].y-v.y)/l]}).filter(c=>c[1]>-0.2);
     if(deg>2){cands.sort((a,b)=>b[1]-a[1]);cands=cands.filter((c,i)=>c[1]>0.77&&(i===0||c[1]>0.97))}
     for(const [[w,L],,ux,uy] of cands){const nz=v.z-L*0.06;if(nz>w.z+0.01){w.z=nz;q.push([w,ux,uy])}}}
   // wygładzenie: żaden odcinek nie może mieć spadku > 7% (boczne łącznice i ulice dochodzące do najazdów stają się rampami zamiast „ścian”)
   {const G=0.07;const st=[...VL].filter(v=>v.z>0.05);while(st.length){const v=st.pop();for(const [w,L] of adj.get(v)||[]){const nz=v.z-L*G;if(nz>w.z+0.01){w.z=nz;st.push(w)}}}}}
 // łącznice biegnące obok jezdni naziemnej (np. zjazdy z Mostu Łazienkowskiego na Wał Miedzeszyński) nie mogą wisieć nad nią: w miejscu, gdzie nachodzą na jezdnię, schodzą do poziomu terenu (spadek maks. 10%)
-{const brV=new Set();for(const s of segs)if(s.r.br){brV.add(s.a);brV.add(s.b)}const adj2=new Map();for(const s of segs)for(const [a,b] of [[s.a,s.b],[s.b,s.a]]){if(!adj2.has(a))adj2.set(a,[]);adj2.get(a).push([b,s.L])}
+{const brV=new Set();for(const s of segs)if(s.H>0){brV.add(s.a);brV.add(s.b)}const adj2=new Map();for(const s of segs)for(const [a,b] of [[s.a,s.b],[s.b,s.a]]){if(!adj2.has(a))adj2.set(a,[]);adj2.get(a).push([b,s.L])}
+  // rozjazd dwóch jezdni na estakadzie: dopóki się nakładają, łącznica biegnie na wysokości jezdni głównej (bez schodka pod pomostem)
+  for(let it=0;it<3;it++){const up=new Map();for(const s of segs){if(s.tun)continue;for(let t=0;t<=s.L;t+=2){const x=s.ax+s.ux*Math.min(t,s.L),y=s.ay+s.uy*Math.min(t,s.L),z=s.a.z+(s.b.z-s.a.z)*Math.min(t,s.L)/s.L;if(z<1.5)continue;
+      for(const o of grid.get(gk(Math.floor(x/GS),Math.floor(y/GS)))||[]){if(o===s||o.r===s.r&&false||o.tun)continue;if(Math.abs(o.ux*s.ux+o.uy*s.uy)<0.85)continue;let u=(x-o.ax)*o.ux+(y-o.ay)*o.uy;if(u<0||u>o.L)continue;const d=Math.hypot(o.ax+o.ux*u-x,o.ay+o.uy*u-y);if((s.r.w+o.r.w)/2-d<0.8)continue;
+        const zo=o.a.z+(o.b.z-o.a.z)*u/o.L;if(zo<1.5||z-zo<0.3||z-zo>5.5)continue;for(const v of [o.a,o.b]){if(brV.has(v))continue;const need=z-Math.hypot(v.x-x,v.y-y)*0.06;if(need>v.z+0.05)up.set(v,Math.max(up.get(v)||0,need))}}}}
+    if(!up.size)break;for(const [v,z] of up)v.z=Math.max(v.z,z);
+    {const st=[...up.keys()];while(st.length){const v=st.pop();for(const [w,L] of adj2.get(v)||[]){if(brV.has(w))continue;const nz=v.z-L*0.07;if(nz>w.z+0.01&&w.z>0.3){w.z=nz;st.push(w)}}}}}
   const cap=new Map(),q=[];const setC=(v,c)=>{if(brV.has(v))return;if(c<(cap.has(v)?cap.get(v):1e9)&&c<v.z-0.01){cap.set(v,c);q.push(v)}};
-  for(const s of segs){if(s.r.br||Math.max(s.a.z,s.b.z)<0.3)continue;for(let t=0;t<=s.L;t+=1.5){const x=s.ax+s.ux*t,y=s.ay+s.uy*t,z=s.a.z+(s.b.z-s.a.z)*t/s.L;if(z<0.3)continue;
-    for(const o of grid.get(gk(Math.floor(x/GS),Math.floor(y/GS)))||[]){if(o.r===s.r||o.r.br||Math.max(o.a.z,o.b.z)>0.3)continue;if(o.a===s.a||o.a===s.b||o.b===s.a||o.b===s.b)continue;if(Math.abs(o.ux*s.ux+o.uy*s.uy)<0.9)continue;
-      let u=(x-o.ax)*o.ux+(y-o.ay)*o.uy;if(u<0||u>o.L)continue;const d=Math.hypot(o.ax+o.ux*u-x,o.ay+o.uy*u-y);if((s.r.w+o.r.w)/2-d>1.0){setC(s.a,t*0.10);setC(s.b,(s.L-t)*0.10)}}}}
+  for(const s of segs){if(s.H>0||Math.max(s.a.z,s.b.z)<0.3)continue;for(let t=0;t<=s.L;t+=1.5){const x=s.ax+s.ux*t,y=s.ay+s.uy*t,z=s.a.z+(s.b.z-s.a.z)*t/s.L;if(z<0.3)continue;
+    for(const o of grid.get(gk(Math.floor(x/GS),Math.floor(y/GS)))||[]){if(o.r===s.r||o.H>0||Math.max(o.a.z,o.b.z)>0.3)continue;if(o.a===s.a||o.a===s.b||o.b===s.a||o.b===s.b)continue;const par=Math.abs(o.ux*s.ux+o.uy*s.uy)>=0.9;
+      let u=(x-o.ax)*o.ux+(y-o.ay)*o.uy;if(u<0||u>o.L)continue;const d=Math.hypot(o.ax+o.ux*u-x,o.ay+o.uy*u-y);const zo=o.a.z+(o.b.z-o.a.z)*u/o.L;if(z-zo>3.2)continue;/* oś łącznicy na jezdni obok (zjazd wpada na jezdnię) albo równoległe nakładanie */if((par&&(s.r.w+o.r.w)/2-d>1.0)||d<o.r.w/2+0.3){setC(s.a,zo+t*0.10);setC(s.b,zo+(s.L-t)*0.10)}}}}
+  // drogi nadbrzeżne i arterie pod mostami (Wał Miedzeszyński, Wybrzeża, Solec…) biegną po terenie – łącznice muszą do nich zjechać
+  {const RX=/^(Wał Miedzeszyński|Wybrzeże (Szczecińskie|Kościuszkowskie|Gdańskie|Helskie|Gdyńskie)|Solec|Zajęcza|Generała Mariusza Zaruskiego|Zamoście|Czerniakowska|Wisłostrada|Tunel Wisłostrady|Ludna)$/;
+    for(const s of segs)if(!(s.H>0)&&RX.test(s.r.name))for(const v of [s.a,s.b])setC(v,0)}
   while(q.length){const v=q.shift();const c=cap.get(v);for(const [w,L] of adj2.get(v)||[]){if(brV.has(w))continue;setC(w,c+L*0.10)}}
-  for(const [v,c] of cap)v.z=Math.min(v.z,c);window.RAMPCAP=cap.size}
+  for(const [v,c] of cap)v.z=Math.min(v.z,c);
+  // ciągłość przy mostach: od każdego wierzchołka mostu teren łącznic może opadać najwyżej 10% – bez „ścian”
+  {const fl=new Map(),q2=[];for(const v of brV){fl.set(v,v.z);q2.push(v)}while(q2.length){const v=q2.shift();const f=fl.get(v);for(const [w,L] of adj2.get(v)||[]){if(brV.has(w))continue;const nf=f-L*0.10;if(nf>w.z+0.01&&nf>(fl.has(w)?fl.get(w):-1e9)){fl.set(w,nf);w.z=nf;q2.push(w)}}}}
+  window.RAMPCAP=cap.size}
 // tunel Trasy W-Z pod Krakowskim Przedmieściem i Pl. Zamkowym: Al. Solidarności schodzi pod ziemię (Miodowa i Senatorska przechodzą nad nią)
 const TUNX0=40,TUNX1=268,TUND=-5.6;{const prof=x=>x<=TUNX0||x>=TUNX1?0:x<100?TUND*(x-TUNX0)/60:x>212?TUND*(TUNX1-x)/(TUNX1-212):TUND;
   for(const s of segs)if(/Solidarno/.test(s.r.name)&&Math.min(s.ay,s.by)>1640&&Math.max(s.ay,s.by)<1800)for(const v of [s.a,s.b])if(v.x>TUNX0&&v.x<TUNX1){v.z=Math.min(v.z,prof(v.x));v.tun=1}}
@@ -359,11 +373,18 @@ function groundGeo(){const sh=new THREE.Shape([[-5650,-4900],[5650,-4900],[5650,
   let run=[];const flush=()=>{if(run.length>1){const L=run.map(p=>new THREE.Vector2(p.x+p.nx*TUNHW-2250,p.y+p.ny*TUNHW+1200)),R=run.map(p=>new THREE.Vector2(p.x-p.nx*TUNHW-2250,p.y-p.ny*TUNHW+1200)).reverse();sh.holes.push(new THREE.Path(L.concat(R)))}run=[]};
   for(const p of TUNP){if(!p.cov&&p.z<-0.05)run.push(p);else flush()}flush();return new THREE.ShapeGeometry(sh)}
 const gTex=TX.pav.t.clone();gTex.repeat.set(3020/11300,2620/9800);TX.pav.clones=[gTex];const ground=new THREE.Mesh(groundGeo(),new THREE.MeshLambertMaterial({color:0xa9a59c,map:gTex}));ground.rotation.x=-Math.PI/2;ground.position.z=1200;ground.position.x=2250;scene.add(ground);
-function ribbonGeo(extra,yh,ts,flt){const P=[],U=[];const SG=flt?segs.filter(flt):segs;const push=(x,y,z=0)=>{P.push(x,yh+z,-y);U.push(x/ts,y/ts)};
-  for(const s of SG){const w=(s.r.w+extra)/2,nx=-s.uy*w,ny=s.ux*w;
-    push(s.ax+nx,s.ay+ny,s.za);push(s.ax-nx,s.ay-ny,s.za);push(s.bx-nx,s.by-ny,s.zb);push(s.ax+nx,s.ay+ny,s.za);push(s.bx-nx,s.by-ny,s.zb);push(s.bx+nx,s.by+ny,s.zb)}
+// przycięcie jezdni/chodnika łącznicy, która biegnie wyżej nad sąsiednią jezdnią (0,3–3 m różnicy): nic nie wisi nad pasami ruchu
+function sideClip(s){if(s.cl)return s.cl;const cl=[1e9,1e9];if(!s.tun){for(let t=0;t<=s.L+0.01;t+=Math.max(1.5,s.L/6)){const zs=s.za+(s.zb-s.za)*Math.min(1,t/s.L),px=s.ax+s.ux*t,py=s.ay+s.uy*t;
+    const seen=new Set();for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)for(const o of grid.get(gk(Math.floor(px/GS)+i,Math.floor(py/GS)+j))||[]){if(seen.has(o)||o===s||o.tun||o.a===s.a||o.a===s.b||o.b===s.a||o.b===s.b)continue;seen.add(o);
+      let u=(px-o.ax)*o.ux+(py-o.ay)*o.uy;if(u<-1||u>o.L+1)continue;u=Math.max(0,Math.min(o.L,u));const qx=o.ax+o.ux*u,qy=o.ay+o.uy*u,D=Math.hypot(qx-px,qy-py);if(D>s.r.w/2+3.5+o.r.w/2)continue;
+      const zo=o.za+(o.zb-o.za)*u/o.L;if(zs-zo<0.3||zs-zo>3)continue;const side=((qx-px)*(-s.uy)+(qy-py)*s.ux)>=0?0:1;cl[side]=Math.min(cl[side],Math.max(0.6,D-o.r.w/2-0.15))}}}
+  return s.cl=cl}
+function ribbonGeo(extra,yh,ts,flt){const P=[],U=[];const SG=flt?segs.filter(flt):segs;const push=(x,y,z=0)=>{P.push(x,yh+z,-y);U.push(x/ts,y/ts)};const vmin=new Map();
+  for(const s of SG){const cl=sideClip(s),h=(s.r.w+extra)/2,base=s.r.w/2;const wl=Math.min(h,Math.max(extra>0?Math.min(h,Math.max(base*0.4,Math.min(base,cl[0]))):base*0.4,cl[0])),wr=Math.min(h,Math.max(extra>0?Math.min(h,Math.max(base*0.4,Math.min(base,cl[1]))):base*0.4,cl[1]));
+    const lx=-s.uy*wl,ly=s.ux*wl,rx=-s.uy*wr,ry=s.ux*wr;if(wl<h||wr<h)for(const v of [s.a,s.b])vmin.set(v,Math.min(vmin.get(v)??1e9,wl,wr));
+    push(s.ax+lx,s.ay+ly,s.za);push(s.ax-rx,s.ay-ry,s.za);push(s.bx-rx,s.by-ry,s.zb);push(s.ax+lx,s.ay+ly,s.za);push(s.bx-rx,s.by-ry,s.zb);push(s.bx+lx,s.by+ly,s.zb)}
   const rad=new Map();for(const s of SG){for(const v of [s.a,s.b])rad.set(v,Math.max(rad.get(v)||0,(s.r.w+extra)/2))}
-  for(const [v,r] of rad){const n=10;for(let k=0;k<n;k++){const a0=k/n*Math.PI*2,a1=(k+1)/n*Math.PI*2;push(v.x,v.y,v.z);push(v.x+Math.cos(a1)*r,v.y+Math.sin(a1)*r,v.z);push(v.x+Math.cos(a0)*r,v.y+Math.sin(a0)*r,v.z)}}
+  for(let [v,r] of rad){if(vmin.has(v))r=Math.min(r,vmin.get(v));const n=10;for(let k=0;k<n;k++){const a0=k/n*Math.PI*2,a1=(k+1)/n*Math.PI*2;push(v.x,v.y,v.z);push(v.x+Math.cos(a1)*r,v.y+Math.sin(a1)*r,v.z);push(v.x+Math.cos(a0)*r,v.y+Math.sin(a0)*r,v.z)}}
   const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(P,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(U,2));g.computeVertexNormals();return g}
 const mat=(c,o,map)=>new THREE.MeshLambertMaterial({color:c,map:map||null,polygonOffset:true,polygonOffsetFactor:o,polygonOffsetUnits:o*4,side:THREE.DoubleSide});
 // chodnik: płyty betonowe 50 cm z fugami i przebarwieniami (proceduralnie, 1024 px = 4 m)
@@ -395,8 +416,8 @@ scene.add(new THREE.Mesh(ribbonGeo(0,0.04,7),mat(0xb9bcc2,-2,TX.asph.t)));
   for(const s of segs){const r=s.r;const lines=[],solid=[];if(!r.ow&&r.w>=12){solid.push(-0.15,0.15);const n=Math.max(1,Math.round(r.lanes/2));for(let k=1;k<n;k++){const o=k*(r.w/2-0.4)/n;lines.push(o,-o)}}else if(!r.ow&&r.w>=6)lines.push(0);else if(r.ow&&r.lanes>1){for(let k=1;k<r.lanes;k++)lines.push(-r.w/2+0.4+k*(r.w-0.8)/r.lanes)}
     if(r.w>=9)solid.push(-r.w/2+0.35,r.w/2-0.35);
     if(!lines.length&&!solid.length)continue;const st=deg(s.a)>2?r.w*0.6+3:0,en=s.L-(deg(s.b)>2?r.w*0.6+3:0);
-    for(const off of lines)for(let t=st;t+3<=en;t+=7){const cx=s.ax+s.ux*(t+1.5)-s.uy*off,cy=s.ay+s.uy*(t+1.5)+s.ux*off;quad(cx,cy,s.ux,s.uy,3,0.15,segZ(s,t+1.5))}
-    for(const off of solid)for(let t=st;t<en-0.5;t+=6){const e=Math.min(en,t+6),m=(t+e)/2,cx=s.ax+s.ux*m-s.uy*off,cy=s.ay+s.uy*m+s.ux*off;quad(cx,cy,s.ux,s.uy,e-t+0.02,0.13,segZ(s,m))}}
+    for(const off of lines.filter(o=>Math.abs(o)<(o>0?sideClip(s)[0]:sideClip(s)[1])-0.2))for(let t=st;t+3<=en;t+=7){const cx=s.ax+s.ux*(t+1.5)-s.uy*off,cy=s.ay+s.uy*(t+1.5)+s.ux*off;quad(cx,cy,s.ux,s.uy,3,0.15,segZ(s,t+1.5))}
+    const CLm=sideClip(s);for(const off of solid.filter(o=>Math.abs(o)<(o>0?CLm[0]:CLm[1])-0.2))for(let t=st;t<en-0.5;t+=6){const e=Math.min(en,t+6),m=(t+e)/2,cx=s.ax+s.ux*m-s.uy*off,cy=s.ay+s.uy*m+s.ux*off;quad(cx,cy,s.ux,s.uy,e-t+0.02,0.13,segZ(s,m))}}
   for(const c of crossings){const n=Math.floor((c.w-0.6)/1.1);for(let k=0;k<n;k++){const off=-c.w/2+0.6+k*1.1;quad(c.x-c.ay*off,c.y+c.ax*off,c.ax,c.ay,3.2,0.55)}}
   for(const o of stops){quad(o.x,o.y,-o.ay,o.ax,o.w*0.9,0.5)}
   const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(P,3));g.computeVertexNormals();scene.add(new THREE.Mesh(g,mat(0xf2f2ee,-3)))}
@@ -1926,7 +1947,7 @@ function splashStep(dt){for(let i=SPL.length-1;i>=0;i--){const m=SPL[i];m.userDa
 function carZStep(dt){splashStep(dt);const cz=car.z||0;NZ=cz;let e=elevNear(car.x,car.y,3.7,car.cs);const gS=onGround(car.x,car.y);if(e&&e.z>cz+1.2&&!(e.d<=0&&!gS&&!wetAt(car.x,car.y)&&!car.cs))e=null;// wiadukt nad jezdnią – nie wskakujemy; ale auto postawione na estakadzie (wczytanie gry) zostaje na niejif(e&&e.d>0.2&&cz<e.z-0.15&&gS)e=null;
   // ciągłość: z jezdni naziemnej wjeżdżamy na rampę tylko przez połączenie w sieci dróg (nakładające się jezdnie OSM)
   if(e&&gS&&car.cs&&!(car.cs.el&&Math.max(car.cs.za,car.cs.zb)>0.6)&&!segConn(car.cs,e.s)&&cz<e.z-0.1)e=null;
-  if(e&&gS&&onGround.dc<=e.dc&&(cz<0.6||!car.cs||!(car.cs.el&&Math.max(car.cs.za,car.cs.zb)>0.6)))e=null;// rozwidlenie: decyduje, bliżej której osi jezdni jest auto
+  if(e&&gS&&onGround.dc<=e.dc&&(cz<0.6||!car.cs||!(car.cs.el&&Math.max(car.cs.za,car.cs.zb)>0.6))&&!(car.cs&&car.cs.el&&(car.cs===e.s||segConn(car.cs,e.s))&&e.d<=0.3&&!segConn(gS,car.cs)))e=null;/* jadąc rampą nie przeskakujemy na krzyżującą się jezdnię pod spodem */// rozwidlenie: decyduje, bliżej której osi jezdni jest auto
   car.cs=e?e.s:(gS||car.cs);// jedziemy po jezdni naziemnej obok rampy – nie wspinamy się na nią bokiem// wiadukt nad nami – nie „wskakujemy” na niego
   let tg=e?e.z:0;
   // tunel: ściany w środku, balustrada nad otwartą rampą
